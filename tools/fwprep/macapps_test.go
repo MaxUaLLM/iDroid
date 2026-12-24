@@ -171,7 +171,7 @@ func TestMacAppsCompressedFiles(t *testing.T) {
 	text := bytes.Repeat([]byte("compressible "), 6000) // two chunks
 	rsrc := tableFork([][]byte{lzvnBytes(t, text[:decmpfsChunk]), lzvnBytes(t, text[decmpfsChunk:])})
 	want := map[string][]byte{"MacOS/Test": text, "MacOS/Empty": []byte("in the attribute")}
-	compress := func(attrs bool) func([]byte) {
+	compress := func(attrs, extra bool) func([]byte) {
 		return func(raw []byte) {
 			record := func(name string) []byte {
 				leaf := raw[2*block : 3*block] // where appFixture puts both files
@@ -191,6 +191,9 @@ func TestMacAppsCompressedFiles(t *testing.T) {
 			}
 			copy(raw[8*block:], rsrc)
 			fork(record("Test")[168:], len(rsrc), 8, 1)
+			if extra {
+				fork(record("Empty")[168:], len(rsrc), 8, 1)
+			}
 			if !attrs {
 				return
 			}
@@ -227,16 +230,23 @@ func TestMacAppsCompressedFiles(t *testing.T) {
 			be.PutUint16(leaf[block-6:], uint16(at))
 		}
 	}
-	for _, attrs := range []bool{true, false} {
+	for _, tc := range []struct {
+		name         string
+		attrs, extra bool
+	}{
+		{"compressed files", true, false},
+		{"compressed files without their attribute", false, false},
+		{"a resource fork next to contents in the attribute", true, true},
+	} {
 		home, dir := appDownloads(t)
-		image := appFixture(t, "Test.app", "MacOS/Test", compress(attrs))
+		image := appFixture(t, "Test.app", "MacOS/Test", compress(tc.attrs, tc.extra))
 		if err := os.WriteFile(dir+"/Test.dmg", image, 0600); err != nil {
 			t.Fatal(err)
 		}
 		err := unpackMacApps(home, "Test.dmg")
-		if !attrs {
+		if !tc.attrs || tc.extra {
 			if !errors.Is(err, errDMGFormat) {
-				t.Fatal("compressed files without their attribute accepted", err)
+				t.Fatal(tc.name, "accepted", err)
 			}
 			continue
 		}

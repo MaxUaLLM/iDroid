@@ -1350,13 +1350,16 @@ func (v *appHFSVolume) openCompressed(id uint32, r []byte) (appFile, error) {
 	if err != nil {
 		return appFile{}, err
 	}
-	_, size, err := decmpfsHeader(attr)
+	kind, size, err := decmpfsHeader(attr)
 	if err != nil {
 		return appFile{}, err
 	}
 	rsrc, err := v.fork(r[168:248])
 	if err != nil {
 		return appFile{}, err
+	}
+	if rsrc.size != 0 && !decmpfsInResource(kind) {
+		return appFile{}, errDMGFormat // a resource fork of its own
 	}
 	return appFile{size: int64(size), executable: be.Uint16(r[42:])&0111 != 0,
 		unpack: func(w io.Writer) error { return decmpfsWrite(w, attr, rsrc, rsrc.size) }}, nil
